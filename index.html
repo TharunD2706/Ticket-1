@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Support Ticket Management System</title>
+<style>
+:root{--bg:#f5f7fb;--card:#fff;--text:#1f2937;--muted:#6b7280;--primary:#2563eb;--border:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+nav{background:#111827;display:flex;gap:1.25rem;align-items:center;padding:.8rem 1.5rem;flex-wrap:wrap}
+nav .brand{font-weight:700;color:#fff;margin-right:auto}
+nav a{color:#d1d5db;text-decoration:none;cursor:pointer}nav a:hover{color:#fff}
+main{max-width:980px;margin:1.5rem auto;padding:0 1rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:1.25rem;margin-bottom:1rem}
+h1,h2{margin-top:0}
+label{display:block;font-weight:600;margin:.8rem 0 .25rem}
+input,select,textarea{width:100%;padding:.55rem .7rem;border:1px solid var(--border);border-radius:6px;font:inherit;background:#fff;color:var(--text)}
+textarea{min-height:120px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.btn{display:inline-block;background:var(--primary);color:#fff;border:0;border-radius:6px;padding:.55rem 1.1rem;font:inherit;cursor:pointer;text-decoration:none;margin-top:1rem}
+.btn.secondary{background:#e5e7eb;color:var(--text)}
+.btn.danger{background:#dc2626}
+.flash{padding:.7rem 1rem;border-radius:6px;margin-bottom:.75rem}
+.flash.error{background:#fee2e2;color:#991b1b}.flash.success{background:#d1fae5;color:#065f46}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.6rem;border-bottom:1px solid var(--border);font-size:.95rem}
+th{color:var(--muted);font-size:.8rem;text-transform:uppercase}
+.badge{display:inline-block;padding:.1rem .6rem;border-radius:999px;font-size:.8rem;font-weight:600;color:#fff}
+.s-Open{background:#2563eb}.s-In-Progress{background:#d97706}.s-Resolved{background:#059669}.s-Closed{background:#6b7280}
+.p-Urgent{color:#b91c1c;font-weight:700}.p-High{color:#c2410c;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1rem;margin-bottom:1rem}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:1rem;text-align:center}
+.stat b{display:block;font-size:1.8rem}.muted{color:var(--muted)}
+.note{border-left:3px solid var(--primary);padding:.4rem .8rem;margin:.6rem 0;background:#f9fafb}
+.filters{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end}.filters>*{flex:1;min-width:130px}
+.filters .btn{margin-top:0;flex:0}
+.desc{white-space:pre-wrap;margin:0}
+a.link{color:var(--primary);cursor:pointer;text-decoration:underline}
+footer{text-align:center;color:var(--muted);font-size:.85rem;margin:2rem 0}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="app"></main>
+<footer>Demo app · tickets are stored in this browser (localStorage)</footer>
+
+<script>
+const STATUSES = ["Open","In Progress","Resolved","Closed"];
+const PRIORITIES = ["Low","Medium","High","Urgent"];
+const CATEGORIES = ["Technical Issue","Billing","Account","Feature Request","Other"];
+const STAFF_USER = "admin", STAFF_PASS = "admin123";   // demo credentials
+const KEY = "support_tickets_v1", SEQ = "support_seq_v1";
+
+/* ---------- storage ---------- */
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const save = t => localStorage.setItem(KEY, JSON.stringify(t));
+const nowStr = () => new Date().toLocaleString();
+const isStaff = () => sessionStorage.getItem("staff") === "1";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cls = s => s.replace(/ /g, "-");
+let flash = null;
+
+function newTicketId() {
+  const n = (parseInt(localStorage.getItem(SEQ) || "0", 10)) + 1;
+  localStorage.setItem(SEQ, n);
+  const d = new Date();
+  const ymd = d.getFullYear() + String(d.getMonth()+1).padStart(2,"0") + String(d.getDate()).padStart(2,"0");
+  return `TKT-${ymd}-${String(n).padStart(4,"0")}`;
+}
+
+/* ---------- helpers ---------- */
+const opts = (list, sel) => list.map(o => `<option ${o===sel?"selected":""}>${esc(o)}</option>`).join("");
+const badge = s => `<span class="badge s-${cls(s)}">${esc(s)}</span>`;
+const go = h => { location.hash = h; };
+function flashHtml() {
+  if (!flash) return "";
+  const h = `<div class="flash ${flash.type}">${esc(flash.msg)}</div>`;
+  flash = null; return h;
+}
+const setFlash = (type, msg) => { flash = {type, msg}; };
+
+/* ---------- views ---------- */
+function navHtml() {
+  return `<a class="brand" href="#/">🎫 Support Desk</a>
+    <a href="#/submit">New Ticket</a><a href="#/track">Track Ticket</a>
+    ${isStaff() ? `<a href="#/staff">Dashboard</a><a href="#/logout">Logout</a>` : `<a href="#/login">Staff Login</a>`}`;
+}
+
+function viewHome() {
+  return `<div class="card"><h1>How can we help?</h1>
+    <p class="muted">Raise a support request and follow it until it is resolved.</p>
+    <a class="btn" href="#/submit">Submit a Ticket</a> <a class="btn secondary" href="#/track">Track a Ticket</a></div>`;
+}
+
+function viewSubmit(form = {}) {
+  return `<div class="card"><h1>Submit a Support Ticket</h1>
+  <form id="submitForm" novalidate>
+    <div class="row">
+      <div><label for="name">Your name</label><input id="name" name="name" value="${esc(form.name)}"></div>
+      <div><label for="email">Email</label><input id="email" name="email" type="email" value="${esc(form.email)}"></div>
+    </div>
+    <div class="row">
+      <div><label for="category">Category</label><select id="category" name="category">${opts(CATEGORIES, form.category)}</select></div>
+      <div><label for="priority">Priority</label><select id="priority" name="priority">${opts(PRIORITIES, form.priority || "Medium")}</select></div>
+    </div>
+    <label for="subject">Subject</label><input id="subject" name="subject" value="${esc(form.subject)}">
+    <label for="description">Describe the issue</label><textarea id="description" name="description">${esc(form.description)}</textarea>
+    <button class="btn" type="submit">Create Ticket</button>
+  </form></div>`;
+}
+
+function bindSubmit() {
+  document.getElementById("submitForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target).entries());
+    Object.keys(f).forEach(k => f[k] = String(f[k]).trim());
+    const errors = [];
+    if (!f.name) errors.push("Name is required.");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) errors.push("Enter a valid email address.");
+    if (f.subject.length < 5) errors.push("Subject must be at least 5 characters.");
+    if (f.description.length < 10) errors.push("Please describe the issue (at least 10 characters).");
+    if (errors.length) {
+      document.getElementById("app").innerHTML = errors.map(m => `<div class="flash error">${esc(m)}</div>`).join("") + viewSubmit(f);
+      bindSubmit(); return;
+    }
+    const tickets = load(), ts = nowStr(), id = newTicketId();
+    tickets.push({ id, name: f.name, email: f.email.toLowerCase(), subject: f.subject, description: f.description,
+      category: f.category, priority: f.priority, status: "Open", createdAt: ts, updatedAt: ts, resolvedAt: null, notes: [] });
+    save(tickets);
+    go("#/submitted/" + id);
+  });
+}
+
+function viewSubmitted(id) {
+  return `<div class="card"><h1>Ticket created ✅</h1>
+    <p>Your ticket ID is <strong>${esc(id)}</strong>. Keep it safe — you need it with your email to track progress.</p>
+    <a class="btn" href="#/track">Track this ticket</a></div>`;
+}
+
+function viewTrack(result) {
+  let out = `<div class="card"><h1>Track your ticket</h1>
+    <form id="trackForm"><div class="row">
+      <div><label for="tid">Ticket ID</label><input id="tid" placeholder="TKT-20261215-0001" required></div>
+      <div><label for="temail">Email used on the ticket</label><input id="temail" type="email" required></div>
+    </div><button class="btn" type="submit">Check status</button></form></div>`;
+  if (result) {
+    const t = result;
+    out += `<div class="card"><h2>${esc(t.id)} — ${esc(t.subject)}</h2>
+      <p>${badge(t.status)} &nbsp; Priority: ${esc(t.priority)} &nbsp; Category: ${esc(t.category)}</p>
+      <p class="muted">Opened ${esc(t.createdAt)} · Last update ${esc(t.updatedAt)}${t.resolvedAt ? ` · Resolved ${esc(t.resolvedAt)}` : ""}</p>
+      <h3>Replies from support</h3>
+      ${t.notes.length ? t.notes.map(n => `<div class="note"><p class="desc">${esc(n.body)}</p><small class="muted">${esc(n.author)} · ${esc(n.at)}</small></div>`).join("") : `<p class="muted">No replies yet.</p>`}</div>`;
+  }
+  return out;
+}
+
+function bindTrack() {
+  document.getElementById("trackForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const id = document.getElementById("tid").value.trim().toUpperCase();
+    const email = document.getElementById("temail").value.trim().toLowerCase();
+    const t = load().find(x => x.id === id && x.email === email);
+    const app = document.getElementById("app");
+    app.innerHTML = (t ? "" : `<div class="flash error">No ticket found for that ID and email.</div>`) + viewTrack(t);
+    bindTrack();
+  });
+}
+
+function viewLogin() {
+  return `<div class="card" style="max-width:420px;margin:auto"><h1>Staff Login</h1>
+    <form id="loginForm"><label for="u">Username</label><input id="u" required>
+    <label for="p">Password</label><input id="p" type="password" required>
+    <button class="btn" type="submit">Log in</button></form>
+    <p class="muted" style="margin-top:1rem">Demo login: admin / admin123</p></div>`;
+}
+
+function bindLogin() {
+  document.getElementById("loginForm").addEventListener("submit", e => {
+    e.preventDefault();
+    if (document.getElementById("u").value === STAFF_USER && document.getElementById("p").value === STAFF_PASS) {
+      sessionStorage.setItem("staff", "1"); go("#/staff");
+    } else {
+      document.getElementById("app").innerHTML = `<div class="flash error">Invalid credentials.</div>` + viewLogin();
+      bindLogin();
+    }
+  });
+}
+
+let filters = { q: "", status: "", priority: "" };
+
+function viewDashboard() {
+  const all = load();
+  const counts = Object.fromEntries(STATUSES.map(s => [s, all.filter(t => t.status === s).length]));
+  const q = filters.q.toLowerCase();
+  const order = { Urgent: 0, High: 1, Medium: 2, Low: 3 };
+  const list = all.filter(t =>
+      (!filters.status || t.status === filters.status) &&
+      (!filters.priority || t.priority === filters.priority) &&
+      (!q || [t.id, t.subject, t.name, t.email].some(v => v.toLowerCase().includes(q))))
+    .sort((a, b) => order[a.priority] - order[b.priority] || b.id.localeCompare(a.id));
+  return `<h1>Ticket Dashboard</h1>
+  <div class="stats"><div class="stat"><b>${all.length}</b>Total</div>
+    ${STATUSES.map(s => `<div class="stat"><b>${counts[s]}</b>${s}</div>`).join("")}</div>
+  <div class="card"><form class="filters" id="filterForm">
+    <div><label>Search</label><input id="fq" value="${esc(filters.q)}" placeholder="ID, subject, name, email"></div>
+    <div><label>Status</label><select id="fs"><option value="">All</option>${opts(STATUSES, filters.status)}</select></div>
+    <div><label>Priority</label><select id="fp"><option value="">All</option>${opts(PRIORITIES, filters.priority)}</select></div>
+    <button class="btn" type="submit">Filter</button></form></div>
+  <div class="card" style="overflow-x:auto"><table>
+    <tr><th>ID</th><th>Subject</th><th>Customer</th><th>Priority</th><th>Status</th><th>Created</th></tr>
+    ${list.map(t => `<tr><td><a class="link" href="#/staff/ticket/${esc(t.id)}">${esc(t.id)}</a></td>
+      <td>${esc(t.subject)}</td><td>${esc(t.name)}</td><td class="p-${esc(t.priority)}">${esc(t.priority)}</td>
+      <td>${badge(t.status)}</td><td class="muted">${esc(t.createdAt)}</td></tr>`).join("")
+      || `<tr><td colspan="6" class="muted">No tickets found.</td></tr>`}
+  </table></div>
+  <button class="btn secondary" id="seedBtn">Load sample tickets</button>
+  <button class="btn danger" id="clearBtn">Delete all tickets</button>`;
+}
+
+function bindDashboard() {
+  document.getElementById("filterForm").addEventListener("submit", e => {
+    e.preventDefault();
+    filters = { q: fq.value.trim(), status: fs.value, priority: fp.value };
+    render();
+  });
+  document.getElementById("seedBtn").onclick = () => {
+    const ts = nowStr(), tickets = load();
+    [["Ravi Kumar","ravi@example.com","Unable to reset password","Reset email never arrives.","Account","High","Open"],
+     ["Meena S","meena@example.com","Charged twice for subscription","I see two charges this month.","Billing","Urgent","In Progress"],
+     ["John P","john@example.com","Add dark mode","Please add a dark theme.","Feature Request","Low","Open"]]
+    .forEach(([name,email,subject,description,category,priority,status]) =>
+      tickets.push({ id: newTicketId(), name, email, subject, description, category, priority, status,
+        createdAt: ts, updatedAt: ts, resolvedAt: null, notes: [] }));
+    save(tickets); setFlash("success", "Sample tickets loaded."); render();
+  };
+  document.getElementById("clearBtn").onclick = () => {
+    if (confirm("Delete ALL tickets?")) { save([]); localStorage.setItem(SEQ, "0"); setFlash("success", "All tickets deleted."); render(); }
+  };
+}
+
+function viewTicket(id) {
+  const t = load().find(x => x.id === id);
+  if (!t) return `<div class="card"><h1>Ticket not found</h1><a class="btn" href="#/staff">Back</a></div>`;
+  return `<a class="link" href="#/staff">← Back to dashboard</a>
+  <div class="card"><h1>${esc(t.id)} — ${esc(t.subject)}</h1>
+    <p>${badge(t.status)} &nbsp; <span class="p-${esc(t.priority)}">${esc(t.priority)}</span> &nbsp; ${esc(t.category)}</p>
+    <p class="muted">${esc(t.name)} · ${esc(t.email)} · opened ${esc(t.createdAt)}${t.resolvedAt ? ` · resolved ${esc(t.resolvedAt)}` : ""}</p>
+    <p class="desc">${esc(t.description)}</p></div>
+  <div class="card"><h2>Update ticket</h2><form id="updForm"><div class="row">
+    <div><label>Status</label><select id="us">${opts(STATUSES, t.status)}</select></div>
+    <div><label>Priority</label><select id="up">${opts(PRIORITIES, t.priority)}</select></div></div>
+    <button class="btn" type="submit">Save changes</button></form></div>
+  <div class="card"><h2>Replies</h2>
+    ${t.notes.length ? t.notes.map(n => `<div class="note"><p class="desc">${esc(n.body)}</p><small class="muted">${esc(n.author)} · ${esc(n.at)}</small></div>`).join("") : `<p class="muted">No replies yet.</p>`}
+    <form id="noteForm"><label for="nb">Add a reply (visible to the customer)</label><textarea id="nb"></textarea>
+    <button class="btn" type="submit">Send reply</button></form></div>`;
+}
+
+function bindTicket(id) {
+  const mutate = fn => { const all = load(); const t = all.find(x => x.id === id); fn(t); t.updatedAt = nowStr(); save(all); };
+  document.getElementById("updForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    mutate(t => {
+      t.status = us.value; t.priority = up.value;
+      if (["Resolved","Closed"].includes(t.status) && !t.resolvedAt) t.resolvedAt = nowStr();
+      if (["Open","In Progress"].includes(t.status)) t.resolvedAt = null;
+    });
+    setFlash("success", "Ticket updated."); render();
+  });
+  document.getElementById("noteForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+    const body = nb.value.trim();
+    if (!body) { setFlash("error", "Reply cannot be empty."); return render(); }
+    mutate(t => t.notes.push({ author: "Support", body, at: nowStr() }));
+    setFlash("success", "Reply added."); render();
+  });
+}
+
+/* ---------- router ---------- */
+function render() {
+  const app = document.getElementById("app");
+  document.getElementById("nav").innerHTML = navHtml();
+  const parts = (location.hash.replace(/^#\/?/, "") || "").split("/");
+  const page = parts[0] || "home";
+  const staffPages = ["staff"];
+  if (staffPages.includes(page) && !isStaff()) { setFlash("error", "Please log in as staff."); return go("#/login"); }
+
+  let html = "", after = null;
+  switch (page) {
+    case "home": html = viewHome(); break;
+    case "submit": html = viewSubmit(); after = bindSubmit; break;
+    case "submitted": html = viewSubmitted(parts[1]); break;
+    case "track": html = viewTrack(null); after = bindTrack; break;
+    case "login": html = viewLogin(); after = bindLogin; break;
+    case "logout": sessionStorage.removeItem("staff"); setFlash("success", "Logged out."); return go("#/");
+    case "staff":
+      if (parts[1] === "ticket") { html = viewTicket(parts[2]); after = () => bindTicket(parts[2]); }
+      else { html = viewDashboard(); after = bindDashboard; }
+      break;
+    default: html = `<div class="card"><h1>Page not found</h1><a class="btn" href="#/">Home</a></div>`;
+  }
+  app.innerHTML = flashHtml() + html;
+  if (after) after();
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener("hashchange", render);
+render();
+</script>
+</body>
+</html>
